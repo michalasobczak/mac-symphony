@@ -2,7 +2,7 @@
 //
 // Rdzenie CPU i GPU przełączają się w rytmie nuty między pełnym obciążeniem
 // a uśpieniem (WFE). Skoki poboru prądu słychać jako ton z ładowarki/VRM.
-// Najgłośniej przy podłączonej ładowarce — ucho przy kostce zasilacza.
+// Najgłośniej przy podłączonej ładowarce — ucho przy klawiaturze.
 //
 // Kompilacja:
 //   clang -O2 -fobjc-arc -o cpu_sing cpu_sing.c gpu.m -framework Metal -framework Foundation
@@ -81,6 +81,85 @@ static void play(double hz, double sec) {
     while (atomic_load(&g_run) && now_sec() < end) usleep(2000);
 }
 
+static const char *BANNER[] = {
+    "                         ███╗   ███╗  █████╗   ██████╗",
+    "                         ████╗ ████║ ██╔══██╗ ██╔════╝",
+    "                         ██╔████╔██║ ███████║ ██║     ",
+    "                         ██║╚██╔╝██║ ██╔══██║ ██║     ",
+    "                         ██║ ╚═╝ ██║ ██║  ██║ ╚██████╗",
+    "                         ╚═╝     ╚═╝ ╚═╝  ╚═╝  ╚═════╝",
+    "",
+    "███████╗ ██╗   ██╗ ███╗   ███╗ ██████╗  ██╗  ██╗  ██████╗  ███╗   ██╗ ██╗   ██╗",
+    "██╔════╝ ╚██╗ ██╔╝ ████╗ ████║ ██╔══██╗ ██║  ██║ ██╔═══██╗ ████╗  ██║ ╚██╗ ██╔╝",
+    "███████╗  ╚████╔╝  ██╔████╔██║ ██████╔╝ ███████║ ██║   ██║ ██╔██╗ ██║  ╚████╔╝ ",
+    "╚════██║   ╚██╔╝   ██║╚██╔╝██║ ██╔═══╝  ██╔══██║ ██║   ██║ ██║╚██╗██║   ╚██╔╝  ",
+    "███████║    ██║    ██║ ╚═╝ ██║ ██║      ██║  ██║ ╚██████╔╝ ██║ ╚████║    ██║   ",
+    "╚══════╝    ╚═╝    ╚═╝     ╚═╝ ╚═╝      ╚═╝  ╚═╝  ╚═════╝  ╚═╝  ╚═══╝    ╚═╝   ",
+};
+
+// ── wygląd w terminalu ───────────────────────────────────────────────────────
+static int g_tty;                                   // kolory tylko w terminalu
+#define K(code) (g_tty ? (code) : "")
+#define RESET   K("\033[0m")
+#define DIM     K("\033[2m")
+#define BOLD    K("\033[1m")
+
+static void fg(int c) { if (g_tty) printf("\033[38;5;%dm", c); }
+
+static const char *note_name(int semis_from_a4, char *buf) {
+    static const char *N[] = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
+    int k = semis_from_a4 + 9;                      // od C4
+    int idx = ((k % 12) + 12) % 12;
+    int oct = 4 + (int)floor(k / 12.0);
+    sprintf(buf, "%s%d", N[idx], oct);
+    return buf;
+}
+
+static void show_banner(int ncpu, const char *gpu, int lo, int hi) {
+    // magenta → fiolet → błękit → cyjan
+    static const int grad[] = { 199,200,201,165,129,93, 0, 57,63,69,75,81,87 };
+    char a[8], b[8];
+    printf("\n");
+    fg(240); printf("     ♪          ♫              ♩            ♬             ♪          ♫\n\n");
+    for (size_t r = 0; r < sizeof(BANNER) / sizeof(BANNER[0]); r++) {
+        fg(grad[r]);
+        printf("%s%s%s\n", BOLD, BANNER[r], RESET);
+    }
+    printf("\n");
+    fg(244); printf("  ─────────────────────────────────────────────────────────────────────────────\n");
+    fg(219); printf("%s               ♫  A chip orchestra for Apple Silicon  ♫%s\n", BOLD, RESET);
+    fg(244); printf("  ─────────────────────────────────────────────────────────────────────────────%s\n\n", RESET);
+    printf("   %sEnsemble%s   %d CPU cores%s%s\n", DIM, RESET, ncpu, gpu ? " + " : "", gpu ? gpu : "");
+    printf("   %sProgram %s   Ode to Joy  ·  Ludwig van Beethoven, 1824\n", DIM, RESET);
+    printf("   %sRange   %s   %s – %s  (%.0f – %.0f Hz)\n", DIM, RESET,
+           note_name(lo, a), note_name(hi, b),
+           440.0 * pow(2.0, lo / 12.0), 440.0 * pow(2.0, hi / 12.0));
+    printf("   %sVenue   %s   the power rails under your keyboard, live tonight\n\n", DIM, RESET);
+    fg(214); printf("%s   ▶  Put your ear to the keyboard.%s   %sCtrl+C to stop.%s\n\n",
+                    BOLD, RESET, DIM, RESET);
+    if (g_tty) printf("\033[?25l");                 // schowaj kursor
+    fflush(stdout);
+}
+
+static void show_note(int semis, size_t i, size_t total) {
+    static const int pal[] = { 201,165,129,93,57,63,69,75,81,87,51 };
+    char nb[8];
+    const int W = 34;
+    int done = (int)((i + 1) * W / total);
+    printf("\r   ");
+    fg(pal[i % (sizeof(pal) / sizeof(pal[0]))]);
+    printf("%s♫  %-4s%s %7.1f Hz   ", BOLD, note_name(semis, nb), RESET,
+           440.0 * pow(2.0, semis / 12.0));
+    fg(244); printf("▕");
+    for (int k = 0; k < W; k++) {
+        if (k < done) fg(57 + (k * 30 / W));        // gradient na pasku
+        else fg(238);
+        printf(k < done ? "█" : "░");
+    }
+    fg(244); printf("▏%s  %2zu/%zu ", RESET, i + 1, total);
+    fflush(stdout);
+}
+
 static pthread_t spawn(void *(*fn)(void *)) {
     pthread_t t;
     pthread_attr_t at;
@@ -108,7 +187,6 @@ int main(void) {
     if (nworkers > 256) nworkers = 256;
     for (int i = 0; i < nworkers; i++) th[i] = spawn(cpu_worker);
     if (use_gpu) gpu_th = spawn(gpu_conductor);
-    printf("Gram: %d rdzeni CPU%s. Ucho przy ładowarce :)\n", nworkers, use_gpu ? " + GPU" : "");
 
     // "Oda do radości" (Beethoven, domena publiczna). Półtony od A4 (440 Hz).
     enum { C = -9, D = -7, E = -5, F = -4, G = -2 };
@@ -117,8 +195,16 @@ int main(void) {
     const double len[] = { 1,1,1,1, 1,1,1,1, 1,1,1,1, 1.5,0.5,2,
                            1,1,1,1, 1,1,1,1, 1,1,1,1, 1.5,0.5,2 };
     const double beat = 0.4;
-    for (size_t i = 0; i < sizeof(notes) / sizeof(notes[0]) && atomic_load(&g_run); i++) {
-        play(440.0 * pow(2.0, (notes[i] + 12.0 * OCTAVE) / 12.0), len[i] * beat * 0.85);
+    const size_t total = sizeof(notes) / sizeof(notes[0]);
+
+    g_tty = isatty(STDOUT_FILENO);
+    show_banner(nworkers, use_gpu ? gpu_name() : NULL, C + 12 * OCTAVE, G + 12 * OCTAVE);
+
+    size_t i = 0;
+    for (; i < total && atomic_load(&g_run); i++) {
+        int s = notes[i] + 12 * OCTAVE;
+        show_note(s, i, total);
+        play(440.0 * pow(2.0, s / 12.0), len[i] * beat * 0.85);
         play(0, len[i] * beat * 0.15);         // krótka cisza = artykulacja
     }
 
@@ -128,6 +214,10 @@ int main(void) {
         pthread_join(gpu_th, NULL);
         gpu_stop();
     }
-    printf("Koniec.\n");
+    if (g_tty) printf("\033[?25h");                 // przywróć kursor
+    printf("\n\n");
+    fg(219);
+    if (i < total) printf("%s   ✦  Intermission — the orchestra has left the stage.  ✦%s\n\n", BOLD, RESET);
+    else           printf("%s   ✦  Fin. Thank you for listening!  ✦%s\n\n", BOLD, RESET);
     return 0;
 }

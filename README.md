@@ -15,4 +15,4 @@ clang -O2 -fobjc-arc -o cpu_sing cpu_sing.c gpu.m -framework Metal -framework Fo
 ./cpu_sing
 ```
 
-Podłącz ładowarkę i przyłóż ucho do kostki zasilacza. Ctrl+C przerywa.
+Podłącz ładowarkę i przyłóż ucho do klawiatury. Ctrl+C przerywa.

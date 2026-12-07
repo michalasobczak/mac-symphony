@@ -58,12 +58,12 @@ static dispatch_semaphore_t feederDone;
 int gpu_start(void) {
     @autoreleasepool {
         dev = MTLCreateSystemDefaultDevice();
-        if (!dev) { fprintf(stderr, "GPU: brak urządzenia Metal\n"); return -1; }
+        if (!dev) { fprintf(stderr, "GPU: no Metal device\n"); return -1; }
         NSError *err = nil;
         id<MTLLibrary> lib = [dev newLibraryWithSource:kSrc options:nil error:&err];
-        if (!lib) { fprintf(stderr, "GPU: błąd shadera: %s\n", err.description.UTF8String); return -1; }
+        if (!lib) { fprintf(stderr, "GPU: shader error: %s\n", err.description.UTF8String); return -1; }
         pso = [dev newComputePipelineStateWithFunction:[lib newFunctionWithName:@"sing"] error:&err];
-        if (!pso) { fprintf(stderr, "GPU: błąd pipeline: %s\n", err.description.UTF8String); return -1; }
+        if (!pso) { fprintf(stderr, "GPU: pipeline error: %s\n", err.description.UTF8String); return -1; }
         queue = [dev newCommandQueue];
         ctlBuf = [dev newBufferWithLength:sizeof(Ctl) options:MTLResourceStorageModeShared];
         outBuf = [dev newBufferWithLength:16 options:MTLResourceStorageModeShared];
@@ -127,4 +127,10 @@ void gpu_stop(void) {
     id<MTLCommandBuffer> cb = [queue commandBuffer];   // poczekaj na resztę w kolejce
     [cb commit];
     [cb waitUntilCompleted];
+}
+
+const char *gpu_name(void) {
+    static char name[128];
+    if (dev && !name[0]) snprintf(name, sizeof(name), "%s GPU", dev.name.UTF8String);
+    return name[0] ? name : "GPU";
 }
