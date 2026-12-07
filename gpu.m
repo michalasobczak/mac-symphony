@@ -1,10 +1,10 @@
-// gpu.m — GPU (Metal) pulsujący w takt z CPU.
+// gpu.m — the GPU (Metal) pulsing in step with the CPU.
 //
-// Idea: na GPU ciągle działa kernel, który w pętli czyta wspólną (unified
-// memory) flagę "gate". Gdy gate=1, mieli FMA na pełnej mocy; gdy gate=0,
-// tylko kręci się w pustej pętli. Flagę przełącza wątek CPU w rytm
-// częstotliwości nuty. Kernele są krótkie (okna ~40 ms), żeby nie wpaść
-// w watchdog GPU; kolejne są dokładane z wyprzedzeniem, więc nie ma przerw.
+// A compute kernel keeps reading a "gate" flag in shared (unified) memory.
+// gate=1: it runs FMA at full power; gate=0: it idles in an empty loop.
+// A CPU thread flips the flag at the frequency of the note. Each thread lives
+// at most SLICE_US µs and each command buffer covers a 5 ms window, queued
+// ahead of time, so macOS can still draw the screen and the tone has no gaps.
 
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
@@ -27,11 +27,11 @@ kernel void sing(device Ctl *ctl          [[buffer(0)]],
 {
     float a = float(id) * 1e-6f, b = 0.999999f, c = 1e-7f;
     float d = a + 1.0f, e = a + 2.0f, f = a + 3.0f;
-    // Każdy wątek żyje max SLICE_US µs, potem ustępuje miejsca kolejnym grupom —
-    // dzięki temu macOS może wcisnąć rysowanie ekranu (inaczej ubija kernel).
+    // Each thread lives at most SLICE_US µs, then yields to the next groups,
+    // so macOS can fit in screen drawing (otherwise it kills the kernel).
     uint start = atomic_load_explicit(&ctl->tick, memory_order_relaxed);
     uint slice_end = min(start + SLICE_US, end_tick);
-    for (uint it = 0; it < 2000000u; it++) {       // bezpiecznik
+    for (uint it = 0; it < 2000000u; it++) {       // safety cap
         uint now = atomic_load_explicit(&ctl->tick, memory_order_relaxed);
         if (now >= slice_end) break;
         if (atomic_load_explicit(&ctl->gate, memory_order_relaxed)) {
@@ -41,7 +41,7 @@ kernel void sing(device Ctl *ctl          [[buffer(0)]],
             }
         }
     }
-    if (a + d + e + f == 12345.0f) out[0] = a;     // żeby kompilator nie wyciął pracy
+    if (a + d + e + f == 12345.0f) out[0] = a;     // keeps the compiler from removing the work
 }
 )";
 
@@ -76,10 +76,10 @@ int gpu_start(void) {
     inflight = dispatch_semaphore_create(3);
     feederDone = dispatch_semaphore_create(0);
     feeder = [[NSThread alloc] initWithBlock:^{
-        const uint32_t window = 5000;        // µs na jeden command buffer
+        const uint32_t window = 5000;        // µs per command buffer
         uint32_t lastEnd = 0;
         NSUInteger tg = 256;
-        MTLSize grid = MTLSizeMake(tg * 8192, 1, 1);  // dużo krótkich grup
+        MTLSize grid = MTLSizeMake(tg * 8192, 1, 1);  // many short-lived groups
         MTLSize group = MTLSizeMake(tg, 1, 1);
         while (atomic_load(&running)) {
             dispatch_semaphore_wait(inflight, DISPATCH_TIME_FOREVER);
@@ -96,7 +96,7 @@ int gpu_start(void) {
                 [enc setBuffer:outBuf offset:0 atIndex:2];
                 [enc dispatchThreads:grid threadsPerThreadgroup:group];
                 [enc endEncoding];
-                // Pojedyncze paczki macOS czasem ubija ("Impacting Interactivity") — ignorujemy
+                // macOS sometimes drops a batch ("Impacting Interactivity"); harmless, ignored
                 [cb addCompletedHandler:^(id<MTLCommandBuffer> b) {
                     (void)b;
                     dispatch_semaphore_signal(inflight);
@@ -121,10 +121,10 @@ void gpu_stop(void) {
     if (!ctl) return;
     atomic_store(&running, 0);
     atomic_store(&ctl->gate, 0);
-    atomic_store(&ctl->tick, 0xFFFFFFFFu);   // wszystkie kernele kończą pętlę
+    atomic_store(&ctl->tick, 0xFFFFFFFFu);   // every kernel leaves its loop
     dispatch_semaphore_signal(inflight);
     dispatch_semaphore_wait(feederDone, DISPATCH_TIME_FOREVER);
-    id<MTLCommandBuffer> cb = [queue commandBuffer];   // poczekaj na resztę w kolejce
+    id<MTLCommandBuffer> cb = [queue commandBuffer];   // wait for the rest of the queue
     [cb commit];
     [cb waitUntilCompleted];
 }

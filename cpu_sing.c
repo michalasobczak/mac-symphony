@@ -1,13 +1,13 @@
-// cpu_sing.c — Mac gra "Odę do radości" piskiem zasilacza (Apple Silicon).
+// cpu_sing.c — Mac Symphony: a chip orchestra for Apple Silicon.
 //
-// Rdzenie CPU i GPU przełączają się w rytmie nuty między pełnym obciążeniem
-// a uśpieniem (WFE). Skoki poboru prądu słychać jako ton z ładowarki/VRM.
-// Najgłośniej przy podłączonej ładowarce — ucho przy klawiaturze.
+// CPU cores and the GPU switch between full load and sleep (WFE) in the rhythm
+// of each note. The current pulses make the power rails under the keyboard
+// whine at the pitch of the note. Loudest with the charger plugged in.
 //
-// Kompilacja:
+// Build:
 //   clang -O2 -fobjc-arc -o cpu_sing cpu_sing.c gpu.m -framework Metal -framework Foundation
-// Uruchomienie:
-//   ./cpu_sing        (Ctrl+C przerywa)
+// Run:
+//   ./cpu_sing        (Ctrl+C stops)
 
 #include <arm_neon.h>
 #include <mach/mach_time.h>
@@ -21,10 +21,10 @@
 #include <unistd.h>
 #include "gpu.h"
 
-#define OCTAVE 3      // ~2-3 kHz — najgłośniej na M1 Pro + ładowarka
+#define OCTAVE 3      // C7–G7, ~2–3 kHz: loudest on the tested M1 Pro
 #define DUTY   0.5
 
-static _Atomic double g_freq = 0.0;   // 0 = cisza
+static _Atomic double g_freq = 0.0;   // 0 = silence
 static _Atomic int g_run = 1;
 static double g_ticks_per_sec;
 static uint64_t g_t0;
@@ -34,7 +34,7 @@ static double now_sec(void) {
     return (double)(mach_absolute_time() - g_t0) / g_ticks_per_sec;
 }
 
-// Faza nuty liczona od wspólnego zegara => wszystkie rdzenie i GPU w takt
+// Note phase from one shared clock => every core and the GPU stay in step
 static int gate_now(void) {
     double f = atomic_load_explicit(&g_freq, memory_order_relaxed);
     if (f <= 0.0) return 0;
@@ -50,12 +50,12 @@ static void *cpu_worker(void *arg) {
 
     while (atomic_load_explicit(&g_run, memory_order_relaxed)) {
         if (atomic_load_explicit(&g_freq, memory_order_relaxed) <= 0.0) {
-            usleep(500);                       // pauza między nutami
+            usleep(500);                       // rest between notes
         } else if (gate_now()) {
-            for (int i = 0; i < 64; i++)       // ~150 ns pełnego obciążenia SIMD
+            for (int i = 0; i < 64; i++)       // ~150 ns of full SIMD load
                 for (int k = 0; k < 8; k++) a[k] = vfmaq_f32(a[k], m, c);
         } else {
-            __asm__ volatile("wfe");           // rdzeń śpi => duży skok prądu
+            __asm__ volatile("wfe");           // core sleeps => big drop in current
         }
     }
     float s = 0;
@@ -97,8 +97,8 @@ static const char *BANNER[] = {
     "╚══════╝    ╚═╝    ╚═╝     ╚═╝ ╚═╝      ╚═╝  ╚═╝  ╚═════╝  ╚═╝  ╚═══╝    ╚═╝   ",
 };
 
-// ── wygląd w terminalu ───────────────────────────────────────────────────────
-static int g_tty;                                   // kolory tylko w terminalu
+// ── terminal UI ──────────────────────────────────────────────────────────────
+static int g_tty;                                   // colors only on a terminal
 #define K(code) (g_tty ? (code) : "")
 #define RESET   K("\033[0m")
 #define DIM     K("\033[2m")
@@ -108,7 +108,7 @@ static void fg(int c) { if (g_tty) printf("\033[38;5;%dm", c); }
 
 static const char *note_name(int semis_from_a4, char *buf) {
     static const char *N[] = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
-    int k = semis_from_a4 + 9;                      // od C4
+    int k = semis_from_a4 + 9;                      // relative to C4
     int idx = ((k % 12) + 12) % 12;
     int oct = 4 + (int)floor(k / 12.0);
     sprintf(buf, "%s%d", N[idx], oct);
@@ -116,7 +116,7 @@ static const char *note_name(int semis_from_a4, char *buf) {
 }
 
 static void show_banner(int ncpu, const char *gpu, int lo, int hi) {
-    // magenta → fiolet → błękit → cyjan
+    // magenta → violet → blue → cyan
     static const int grad[] = { 199,200,201,165,129,93, 0, 57,63,69,75,81,87 };
     char a[8], b[8];
     printf("\n");
@@ -137,7 +137,7 @@ static void show_banner(int ncpu, const char *gpu, int lo, int hi) {
     printf("   %sVenue   %s   the power rails under your keyboard, live tonight\n\n", DIM, RESET);
     fg(214); printf("%s   ▶  Put your ear to the keyboard.%s   %sCtrl+C to stop.%s\n\n",
                     BOLD, RESET, DIM, RESET);
-    if (g_tty) printf("\033[?25l");                 // schowaj kursor
+    if (g_tty) printf("\033[?25l");                 // hide cursor
     fflush(stdout);
 }
 
@@ -152,7 +152,7 @@ static void show_note(int semis, size_t i, size_t total) {
            440.0 * pow(2.0, semis / 12.0));
     fg(244); printf("▕");
     for (int k = 0; k < W; k++) {
-        if (k < done) fg(57 + (k * 30 / W));        // gradient na pasku
+        if (k < done) fg(57 + (k * 30 / W));        // gradient along the bar
         else fg(238);
         printf(k < done ? "█" : "░");
     }
@@ -182,13 +182,13 @@ int main(void) {
     sysctlbyname("hw.ncpu", &ncpu, &sz, NULL, 0);
 
     int use_gpu = gpu_start() == 0;
-    int nworkers = use_gpu ? ncpu - 1 : ncpu;   // jeden rdzeń dyryguje GPU
+    int nworkers = use_gpu ? ncpu - 1 : ncpu;   // one core conducts the GPU
     pthread_t th[256], gpu_th;
     if (nworkers > 256) nworkers = 256;
     for (int i = 0; i < nworkers; i++) th[i] = spawn(cpu_worker);
     if (use_gpu) gpu_th = spawn(gpu_conductor);
 
-    // "Oda do radości" (Beethoven, domena publiczna). Półtony od A4 (440 Hz).
+    // Ode to Joy, Symphony No. 9, Op. 125 (Beethoven, public domain). Semitones from A4 (440 Hz).
     enum { C = -9, D = -7, E = -5, F = -4, G = -2 };
     const int notes[] = { E,E,F,G, G,F,E,D, C,C,D,E, E,D,D,
                           E,E,F,G, G,F,E,D, C,C,D,E, D,C,C };
@@ -205,7 +205,7 @@ int main(void) {
         int s = notes[i] + 12 * OCTAVE;
         show_note(s, i, total);
         play(440.0 * pow(2.0, s / 12.0), len[i] * beat * 0.85);
-        play(0, len[i] * beat * 0.15);         // krótka cisza = artykulacja
+        play(0, len[i] * beat * 0.15);         // short gap = articulation
     }
 
     atomic_store(&g_run, 0);
@@ -214,7 +214,7 @@ int main(void) {
         pthread_join(gpu_th, NULL);
         gpu_stop();
     }
-    if (g_tty) printf("\033[?25h");                 // przywróć kursor
+    if (g_tty) printf("\033[?25h");                 // restore cursor
     printf("\n\n");
     fg(219);
     if (i < total) printf("%s   ✦  Intermission — the orchestra has left the stage.  ✦%s\n\n", BOLD, RESET);

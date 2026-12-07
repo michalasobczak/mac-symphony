@@ -1,0 +1,1 @@
+Work per [Rondo](https://workwithrondo.com) CDD: every change starts with a spec in `specs/` (9 sections, see `specs/0000-template.md`), ships with a `CHANGELOG.md` entry, a `README.md` update and passing `tests/smoke.sh`, follows `MANIFESTO.md`, and is written in English.
