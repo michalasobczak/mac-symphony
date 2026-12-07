@@ -79,5 +79,5 @@ Two choices mattered:
 - The `tone` and `sweep` modes and the command-line options were removed afterwards at the owner's
   request; the findings are kept here.
 
-**Technical debt:** `OCTAVE` and `DUTY` are compile-time constants, so trying another machine means
-editing the code.
+**Technical debt:** `DUTY` is a compile-time constant. The octave was one too, until
+[0004](0004-octave-option.md) brought back `-o`.

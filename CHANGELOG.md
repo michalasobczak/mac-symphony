@@ -3,6 +3,23 @@
 What has actually been delivered, by date (newest first). Intent of changes: [specs/](specs/README.md).
 Proof: [tests/smoke.sh](tests/smoke.sh).
 
+## 2026-12-07: Louder
+
+[0005](specs/0005-louder.md): the CPU workers had only 8 independent FMA chains, half of what an M1 Pro
+core needs to keep its 4 FMA pipes busy.
+- 16 chains: measured 6.10 → 12.63 G vector FMA/s per core (24 chains 11.70, 32 chains 7.56 from
+  register spills).
+- The GPU kernel now runs 8 independent `float4` chains per thread instead of 4 scalar ones.
+- Announced A/B listening test (old A vs new B, A B A B × 5 s): the owner heard **B louder**.
+
+## 2026-12-07: Octave option is back
+
+[0004](specs/0004-octave-option.md): the owner found that "octaves do nothing". When the experiment
+modes were removed, `-o` went too, and the program silently ignored every argument.
+- `./cpu_sing -o N` transposes the melody by N octaves (0–5, default 3). The banner's range follows.
+- `-h` shows help. Invalid values and unexpected arguments exit with code 2 before anything plays.
+- `tests/smoke.sh` grew from 7 to 13 gates (all pass).
+
 ## 2026-12-07: Rondo methodology adopted
 
 The project now follows [Rondo](https://workwithrondo.com) CDD:

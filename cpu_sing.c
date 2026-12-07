@@ -7,7 +7,7 @@
 // Build:
 //   clang -O2 -fobjc-arc -o cpu_sing cpu_sing.c gpu.m -framework Metal -framework Foundation
 // Run:
-//   ./cpu_sing        (Ctrl+C stops)
+//   ./cpu_sing [-o N]   N = octave 0–5, default 3 (Ctrl+C stops)
 
 #include <arm_neon.h>
 #include <mach/mach_time.h>
@@ -16,13 +16,16 @@
 #include <signal.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <sys/qos.h>
 #include <sys/sysctl.h>
 #include <unistd.h>
 #include "gpu.h"
 
-#define OCTAVE 3      // C7–G7, ~2–3 kHz: loudest on the tested M1 Pro
-#define DUTY   0.5
+#define OCTAVE_DEFAULT 3   // C7–G7, ~2–3 kHz: loudest on the tested M1 Pro (spec 0004)
+#define OCTAVE_MIN     0
+#define OCTAVE_MAX     5
+#define DUTY           0.5
 
 static _Atomic double g_freq = 0.0;   // 0 = silence
 static _Atomic int g_run = 1;
@@ -44,22 +47,23 @@ static int gate_now(void) {
 
 static void *cpu_worker(void *arg) {
     (void)arg;
-    float32x4_t a[8];
-    for (int i = 0; i < 8; i++) a[i] = vdupq_n_f32((float)i * 0.001f);
+    // 16 independent chains = 4 FMA pipes × 4-cycle latency: all pipes busy (spec 0005)
+    float32x4_t a[16];
+    for (int i = 0; i < 16; i++) a[i] = vdupq_n_f32((float)i * 0.001f);
     const float32x4_t m = vdupq_n_f32(0.999999f), c = vdupq_n_f32(1e-7f);
 
     while (atomic_load_explicit(&g_run, memory_order_relaxed)) {
         if (atomic_load_explicit(&g_freq, memory_order_relaxed) <= 0.0) {
             usleep(500);                       // rest between notes
         } else if (gate_now()) {
-            for (int i = 0; i < 64; i++)       // ~150 ns of full SIMD load
-                for (int k = 0; k < 8; k++) a[k] = vfmaq_f32(a[k], m, c);
+            for (int i = 0; i < 32; i++)       // 512 FMAs, ~40 ns of full SIMD load
+                for (int k = 0; k < 16; k++) a[k] = vfmaq_f32(a[k], m, c);
         } else {
             __asm__ volatile("wfe");           // core sleeps => big drop in current
         }
     }
     float s = 0;
-    for (int i = 0; i < 8; i++) s += vaddvq_f32(a[i]);
+    for (int i = 0; i < 16; i++) s += vaddvq_f32(a[i]);
     g_sink = s;
     return NULL;
 }
@@ -170,7 +174,37 @@ static pthread_t spawn(void *(*fn)(void *)) {
     return t;
 }
 
-int main(void) {
+static void usage(FILE *to, const char *prog) {
+    fprintf(to,
+        "usage: %s [-o N]\n"
+        "  -o N   octave shift %d–%d (default %d)\n"
+        "         0 = C4–G4  262–392 Hz      3 = C7–G7  2093–3136 Hz\n"
+        "         1 = C5–G5  523–784 Hz      4 = C8–G8  4186–6272 Hz\n"
+        "         2 = C6–G6  1047–1568 Hz    5 = C9–G9  8372–12544 Hz\n"
+        "  -h     show this help\n",
+        prog, OCTAVE_MIN, OCTAVE_MAX, OCTAVE_DEFAULT);
+}
+
+int main(int argc, char **argv) {
+    // Validate arguments before any thread starts or the GPU is touched (spec 0004)
+    int octave = OCTAVE_DEFAULT, opt;
+    while ((opt = getopt(argc, argv, "o:h")) != -1) {
+        if (opt == 'h') { usage(stdout, argv[0]); return 0; }
+        if (opt == 'o') {
+            char *end;
+            long v = strtol(optarg, &end, 10);
+            if (*optarg && !*end && v >= OCTAVE_MIN && v <= OCTAVE_MAX) { octave = (int)v; continue; }
+            fprintf(stderr, "%s: invalid octave '%s'\n", argv[0], optarg);
+        }
+        usage(stderr, argv[0]);
+        return 2;
+    }
+    if (optind < argc) {
+        fprintf(stderr, "%s: unexpected argument '%s'\n", argv[0], argv[optind]);
+        usage(stderr, argv[0]);
+        return 2;
+    }
+
     mach_timebase_info_data_t tb;
     mach_timebase_info(&tb);
     g_ticks_per_sec = 1e9 * (double)tb.denom / (double)tb.numer;
@@ -198,11 +232,11 @@ int main(void) {
     const size_t total = sizeof(notes) / sizeof(notes[0]);
 
     g_tty = isatty(STDOUT_FILENO);
-    show_banner(nworkers, use_gpu ? gpu_name() : NULL, C + 12 * OCTAVE, G + 12 * OCTAVE);
+    show_banner(nworkers, use_gpu ? gpu_name() : NULL, C + 12 * octave, G + 12 * octave);
 
     size_t i = 0;
     for (; i < total && atomic_load(&g_run); i++) {
-        int s = notes[i] + 12 * OCTAVE;
+        int s = notes[i] + 12 * octave;
         show_note(s, i, total);
         play(440.0 * pow(2.0, s / 12.0), len[i] * beat * 0.85);
         play(0, len[i] * beat * 0.15);         // short gap = articulation

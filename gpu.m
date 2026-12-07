@@ -25,8 +25,10 @@ kernel void sing(device Ctl *ctl          [[buffer(0)]],
                  device float *out        [[buffer(2)]],
                  uint id [[thread_position_in_grid]])
 {
-    float a = float(id) * 1e-6f, b = 0.999999f, c = 1e-7f;
-    float d = a + 1.0f, e = a + 2.0f, f = a + 3.0f;
+    // 8 independent float4 chains keep the ALUs busy (spec 0005)
+    const float b = 0.999999f, c = 1e-7f;
+    float4 v[8];
+    for (int k = 0; k < 8; k++) v[k] = float4(float(id) * 1e-6f + float(k));
     // Each thread lives at most SLICE_US µs, then yields to the next groups,
     // so macOS can fit in screen drawing (otherwise it kills the kernel).
     uint start = atomic_load_explicit(&ctl->tick, memory_order_relaxed);
@@ -35,13 +37,13 @@ kernel void sing(device Ctl *ctl          [[buffer(0)]],
         uint now = atomic_load_explicit(&ctl->tick, memory_order_relaxed);
         if (now >= slice_end) break;
         if (atomic_load_explicit(&ctl->gate, memory_order_relaxed)) {
-            for (int k = 0; k < 64; k++) {
-                a = fma(a, b, c); d = fma(d, b, c);
-                e = fma(e, b, c); f = fma(f, b, c);
-            }
+            for (int r = 0; r < 32; r++)
+                for (int k = 0; k < 8; k++) v[k] = fma(v[k], b, c);
         }
     }
-    if (a + d + e + f == 12345.0f) out[0] = a;     // keeps the compiler from removing the work
+    float4 s = 0;
+    for (int k = 0; k < 8; k++) s += v[k];
+    if (dot(s, 1) == 12345.0f) out[0] = s.x;     // keeps the compiler from removing the work
 }
 )";
 
