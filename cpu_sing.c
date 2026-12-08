@@ -232,7 +232,8 @@ int main(int argc, char **argv) {
     const size_t total = sizeof(notes) / sizeof(notes[0]);
 
     g_tty = isatty(STDOUT_FILENO);
-    show_banner(nworkers, use_gpu ? gpu_name() : NULL, C + 12 * octave, G + 12 * octave);
+    // The banner counts every busy core: the workers plus the GPU conductor.
+    show_banner(nworkers + use_gpu, use_gpu ? gpu_name() : NULL, C + 12 * octave, G + 12 * octave);
 
     size_t i = 0;
     for (; i < total && atomic_load(&g_run); i++) {

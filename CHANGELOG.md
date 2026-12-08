@@ -3,6 +3,14 @@
 What has actually been delivered, by date (newest first). Intent of changes: [specs/](specs/README.md).
 Proof: [tests/smoke.sh](tests/smoke.sh).
 
+## 2026-12-08: Banner counts every core
+
+[0006](specs/0006-banner-core-count.md): the core count from `hw.ncpu` was right (10 on the M1 Pro: 8 P +
+2 E), but with the GPU in use the banner showed only the 9 workers and left out the conductor thread,
+which also keeps a core busy.
+- "Ensemble" now shows workers + conductor: "10 CPU cores + Apple M1 Pro GPU".
+- New smoke gate compares the banner with `sysctl -n hw.ncpu` (14/14 pass).
+
 ## 2026-12-07: Louder
 
 [0005](specs/0005-louder.md): the CPU workers had only 8 independent FMA chains, half of what an M1 Pro

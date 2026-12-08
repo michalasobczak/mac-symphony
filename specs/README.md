@@ -10,3 +10,4 @@ Intent lives here; what was delivered lives in [CHANGELOG.md](../CHANGELOG.md); 
 | 0003 | [Terminal stage: ASCII banner and live notes](0003-terminal-stage.md) | delivered |
 | 0004 | [Octave option `-o`](0004-octave-option.md) | delivered |
 | 0005 | [Louder: saturate the FMA units](0005-louder.md) | delivered |
+| 0006 | [Banner shows every busy core](0006-banner-core-count.md) | delivered |

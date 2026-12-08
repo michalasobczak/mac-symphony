@@ -26,8 +26,8 @@ circuitry under the keyboard.
 ## Status
 
 **Working.** Tested on a MacBook Pro with the M1 Pro chip. The melody is audible with an ear to the
-keyboard, with the charger plugged in. Specs [0001–0005](specs/README.md) are delivered and
-[`tests/smoke.sh`](tests/smoke.sh) passes 13/13.
+keyboard, with the charger plugged in. Specs [0001–0006](specs/README.md) are delivered and
+[`tests/smoke.sh`](tests/smoke.sh) passes 14/14.
 
 ## Getting started
 
@@ -149,6 +149,7 @@ C7–G7 (2093–3136 Hz) by default. That range was the loudest in the listening
 | 0003 | [Terminal stage: ASCII banner and live notes](specs/0003-terminal-stage.md) | delivered |
 | 0004 | [Octave option `-o`](specs/0004-octave-option.md) | delivered |
 | 0005 | [Louder: saturate the FMA units](specs/0005-louder.md) | delivered |
+| 0006 | [Banner shows every busy core](specs/0006-banner-core-count.md) | delivered |
 
 ## More
 

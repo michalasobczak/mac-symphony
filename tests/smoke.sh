@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Smoke test: proof for the integration Control Gates of specs 0001–0004.
+# Smoke test: proof for the integration Control Gates of specs 0001–0006.
 # Builds with warnings as errors, plays ~1.5 s piped (no TTY) twice, stops with SIGINT, checks the output.
 # It briefly loads every core and the GPU; you may hear a short chirp.
 set -u
@@ -30,6 +30,7 @@ out=$(mktemp)
 play_briefly "$out"
 check "0001 G2  stops on SIGINT with exit code 0"        '[ $code -eq 0 ]'
 check "0002 G1  banner names the GPU"                     'grep -q "CPU cores + .*GPU" "$out"'
+check "0006 G1  banner counts all hw.ncpu cores"          'grep -q "$(sysctl -n hw.ncpu) CPU cores" "$out"'
 check "0003 G1  tagline is printed"                       'grep -q "A chip orchestra for Apple Silicon" "$out"'
 check "0003 G1  first note line (E7 2637 Hz)"             'grep -q "E7 *2637.0 Hz" "$out"'
 check "0003 G1  intermission message after SIGINT"        'grep -q "Intermission" "$out"'
